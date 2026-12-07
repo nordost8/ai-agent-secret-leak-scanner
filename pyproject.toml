@@ -1,0 +1,71 @@
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
+
+[project]
+name = "keysweep"
+version = "0.1.0"
+description = "Find, verify, and redact leaked API keys and tokens on a developer workstation."
+readme = "README.md"
+requires-python = ">=3.10"
+license = "MIT"
+license-files = ["LICENSE"]
+authors = [{ name = "Nordost" }]
+keywords = ["secrets", "security", "api-keys", "credentials"]
+classifiers = [
+  "Development Status :: 3 - Alpha",
+  "Environment :: Console",
+  "License :: OSI Approved :: MIT License",
+  "Operating System :: POSIX :: Linux",
+  "Operating System :: MacOS",
+  "Programming Language :: Python :: 3.10",
+  "Programming Language :: Python :: 3.11",
+  "Programming Language :: Python :: 3.12",
+  "Programming Language :: Python :: 3.13",
+  "Topic :: Security",
+]
+dependencies = []
+
+[project.optional-dependencies]
+xlsx = ["openpyxl>=3.1"]
+zip = ["pyzipper>=0.3.6"]
+dev = [
+  "pytest>=8",
+  "mypy>=1.8",
+  "ruff>=0.6",
+  "openpyxl>=3.1",
+  "pyzipper>=0.3.6",
+]
+
+[project.scripts]
+keysweep = "keysweep.cli:main"
+
+[tool.hatch.build.targets.wheel]
+only-include = ["src/keysweep"]
+
+[tool.hatch.build.targets.wheel.sources]
+"src/keysweep" = "keysweep"
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+pythonpath = ["."]
+addopts = "-q"
+
+[tool.mypy]
+python_version = "3.10"
+mypy_path = "src"
+strict = true
+packages = ["keysweep"]
+warn_unused_ignores = true
+warn_redundant_casts = true
+
+[tool.ruff]
+target-version = "py310"
+line-length = 100
+src = ["src", "tests"]
+
+[tool.ruff.lint]
+select = ["E", "F", "I", "UP", "B"]
+
+[tool.ruff.lint.isort]
+known-first-party = ["keysweep", "tests"]
