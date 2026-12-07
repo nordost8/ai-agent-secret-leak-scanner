@@ -139,7 +139,7 @@ claimed for keysweep or for the other tools.
 
 | | Where it looks | Calls the provider | Rewrites copies | Agent stores | Host audit, firewall, prompt guard |
 | --- | --- | --- | --- | --- | --- |
-| [gitleaks](https://github.com/gitleaks/gitleaks) | Git repositories and CI | No | No | No | No |
+| [gitleaks](https://github.com/gitleaks/gitleaks) | Git history, directories (`gitleaks dir`), and stdin; often run in CI | No | No | No | No |
 | [trufflehog](https://github.com/trufflesecurity/trufflehog) | Git, filesystems, and other sources it documents | Yes | No | No | No |
 | [kingfisher](https://github.com/mongodb/kingfisher) | Repositories, git history, and filesystems. Can revoke some credentials | Yes | No | No | No |
 | [agentleaks](https://github.com/Thomas-l-1/agentleaks) | Agent logs and configs listed in its README (Claude Code, Codex, Gemini CLI, aider, Cursor, and others). No network | No | Yes, with backups | Those stores | No |
