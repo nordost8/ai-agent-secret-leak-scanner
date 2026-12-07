@@ -57,11 +57,19 @@ or private key. Quote the masked form the tool already printed.
     Pass `--yes` only after they agree. `docker-lan-block --remove` is also
     a change and needs the same consent. Never pipe a password into `sudo -S`.
     Never store a sudo password.
-11. **guard.** Offer the three installs and enable only what the user wants:
-    `keysweep guard install --claude-hook`, `--git`, and `--timer`.
+11. **repos.** Run `keysweep repos` (default root: home). It is read-only.
+    A tracked `.claude/settings.local.json` or `.env` with a secret is the
+    leak Apiiro measured in public repositories: tell the user which repos
+    and that the fix is `git rm --cached`, an ignore entry, and rotating the
+    key, because the old commit still holds it. Do not rewrite history.
+12. **guard.** Offer the four installs and enable only what the user wants:
+    `keysweep guard install --claude-hook`, `--git`, `--timer`, and
+    `--gitignore`.
     `--claude-hook` merges a `UserPromptSubmit` hook and does not remove other
     hooks. `--git` chains an existing pre-commit hook. `--timer` is a weekly
     agents-only scan that notifies when a new live-looking secret appears.
+    `--gitignore` adds a marked block to git's global ignore file so new
+    `.env` and Claude settings files are never picked up by `git add -A`.
 
 `keysweep sweep` may replace steps 2, 4, and a quick audit. It never redacts.
 Verification still requires the user to agree, via `keysweep sweep --verify`.

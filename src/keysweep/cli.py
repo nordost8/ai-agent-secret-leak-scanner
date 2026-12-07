@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import argparse
 import getpass
+import json
 import os
 import re
 import shutil
@@ -259,6 +260,34 @@ def cmd_runs(args: argparse.Namespace) -> int:
     return 1 if findings else 0
 
 
+def cmd_repos(args: argparse.Namespace) -> int:
+    """Check git repositories for tracked or unignored secret files and remote tokens."""
+    from keysweep.repos import scan_repos
+
+    paths = cast("list[Path]", args.paths) or [Path.home()]
+    report = scan_repos(paths)
+    if bool(args.json):
+        payload = {
+            "repos": len(report.repos),
+            "findings": [item.to_dict() for item in report.findings],
+        }
+        print(json.dumps(payload, indent=2, ensure_ascii=False))
+    else:
+        for item in report.findings:
+            print(f"  [{item.severity}] {item.repo}")
+            print(f"      {item.title}")
+            print(f"      {item.detail}")
+            print(f"      fix: {item.fix}")
+        counts = {name: 0 for name in ("high", "medium", "low")}
+        for item in report.findings:
+            counts[item.severity] = counts.get(item.severity, 0) + 1
+        print(
+            f"repos={len(report.repos)} high={counts['high']} "
+            f"medium={counts['medium']} low={counts['low']}"
+        )
+    return 1 if report.worst() in {"high", "medium"} else 0
+
+
 def cmd_doctor(_args: argparse.Namespace) -> int:
     """Report which optional tools are installed."""
     root = state_root()
@@ -423,6 +452,7 @@ def cmd_fix(args: argparse.Namespace) -> int:
 
 def cmd_guard(args: argparse.Namespace) -> int:
     """Install, remove, or show the prompt guard, git hook, and weekly timer."""
+    from keysweep import gitignore
     from keysweep.guard import (
         format_status,
         install_claude,
@@ -441,10 +471,12 @@ def cmd_guard(args: argparse.Namespace) -> int:
     repo = Path(args.repo) if getattr(args, "repo", None) else Path.cwd()
     if action == "status":
         sys.stdout.write(format_status(home, repo))
+        print(gitignore.status(home))
         return 0
-    selected = [name for name in ("claude_hook", "git", "timer") if getattr(args, name, False)]
+    names = ("claude_hook", "git", "timer", "gitignore")
+    selected = [name for name in names if getattr(args, name, False)]
     if not selected:
-        raise KeysweepError("pass --claude-hook, --git, or --timer")
+        raise KeysweepError("pass --claude-hook, --git, --timer, or --gitignore")
     runner = default_runner()
     if action == "install":
         if args.claude_hook:
@@ -453,6 +485,8 @@ def cmd_guard(args: argparse.Namespace) -> int:
             print(install_git(repo))
         if args.timer:
             print(install_timer(home, runner))
+        if args.gitignore:
+            print(gitignore.install(home))
         return 0
     if action == "uninstall":
         if args.claude_hook:
@@ -461,6 +495,8 @@ def cmd_guard(args: argparse.Namespace) -> int:
             print(uninstall_git(repo))
         if args.timer:
             print(uninstall_timer(home, runner))
+        if args.gitignore:
+            print(gitignore.uninstall(home))
         return 0
     raise KeysweepError(f"unknown guard action {action}")
 
@@ -594,6 +630,13 @@ def build_parser() -> argparse.ArgumentParser:
         item.add_argument("--state-dir", type=Path)
         item.set_defaults(func=cmd_runs)
 
+    repos = sub.add_parser(
+        "repos", help="git repos: tracked .env / settings.local.json, URL tokens"
+    )
+    repos.add_argument("paths", nargs="*", type=Path, help="roots to search (default: home)")
+    repos.add_argument("--json", action="store_true")
+    repos.set_defaults(func=cmd_repos)
+
     doctor = sub.add_parser("doctor", help="show which optional tools are installed")
     doctor.set_defaults(func=cmd_doctor)
 
@@ -639,6 +682,7 @@ def build_parser() -> argparse.ArgumentParser:
         item.add_argument("--claude-hook", action="store_true")
         item.add_argument("--git", action="store_true")
         item.add_argument("--timer", action="store_true")
+        item.add_argument("--gitignore", action="store_true", help="global git ignore block")
         item.add_argument("--repo", type=Path)
         item.set_defaults(func=cmd_guard)
     guard_status = guard_sub.add_parser("status")

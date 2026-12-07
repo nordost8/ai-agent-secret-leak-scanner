@@ -98,7 +98,8 @@ an optional tool is missing.
 | `keysweep audit` | Host checks. `--quick` skips the three long scanners. `--root` asks for sudo in the terminal. `--detach` uses `systemd-run --user`. `audit status`, `audit pause`, `audit resume`. |
 | `keysweep fix docker-lan-block` | Print DOCKER-USER drops for physical interfaces. `--yes` applies. `--remove` deletes them. |
 | `keysweep fix ufw-enable` | Print `ufw` deny-in / allow-out. `--yes` applies. |
-| `keysweep guard install` | `--claude-hook`, `--git`, `--timer`. `guard uninstall` and `guard status`. |
+| `keysweep repos [paths]` | Every git repo under the roots (default: home): tracked `.claude/settings.local.json`, `.env`, keys and key stores, rated by whether a secret is in the current copy; such files that are not ignored; tokens inside remote URLs. Read-only, history is not scanned. `--json`. |
+| `keysweep guard install` | `--claude-hook`, `--git`, `--timer`, `--gitignore` (a marked block in git's global ignore file for `.claude/settings.local.json`, `.env*` except templates, `*.pem`, `*.key`, `.git-credentials`). `guard uninstall` and `guard status`. |
 
 Runs live in `${XDG_STATE_HOME:-~/.local/state}/keysweep/runs/`.
 `KEYSWEEP_HOME` and `KEYSWEEP_STATE_DIR` override the home and state paths.

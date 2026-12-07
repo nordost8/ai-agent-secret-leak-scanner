@@ -1,5 +1,16 @@
 # Changelog
 
+## Unreleased
+
+- `keysweep repos`: tracked or unignored `.claude/settings.local.json`, `.env`,
+  keys and key stores in every git repository, and tokens in remote URLs.
+- `keysweep guard install --gitignore`: global git ignore block.
+- Audit: world-readable secret files behind a directory other users cannot
+  search are one low finding; `.env.example` and other templates are skipped.
+- Scanner: exact-length Hugging Face tokens, template and sample passwords in
+  database URLs are ignored, UTF-8 masks, and literal hints with windowed
+  matching instead of one combined prefilter (about 5x faster).
+
 ## 0.1.0 — 2026-12-07
 
 Phase A: workstation secret hygiene for find, verify, report, export, redact,
