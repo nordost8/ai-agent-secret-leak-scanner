@@ -1,0 +1,8 @@
+Checking `bpfdoor'... INFECTED: possible BPFDoor backdoor (unix_seqpacket_recvmsg) in /opt/google/chrome/chrome
+Checking `ifpromisc'... PACKET SNIFFER(/usr/sbin/NetworkManager[1234]) on eth0
+PACKET SNIFFER(/sbin/wpa_supplicant[55]) on wlan0
+PACKET SNIFFER(/usr/sbin/tcpdump[9]) on eth0
+Searching for Linux/Xor.DDoS... INFECTED: /tmp/cache-clean.sh
+Searching for Linux/Xor.DDoS... INFECTED: /tmp/.xorddos
+Checking `wtmp'... chkwtmp: deleted wtmp entry for user reboot
+Checking `chkproc'... INFECTED: hidden process pid 4242

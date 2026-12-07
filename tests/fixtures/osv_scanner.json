@@ -1,0 +1,31 @@
+{
+  "results": [
+    {
+      "source": {"path": "package-lock.json", "type": "lockfile"},
+      "packages": [
+        {
+          "package": {"name": "fsevents", "version": "2.3.2", "ecosystem": "npm"},
+          "vulnerabilities": [
+            {
+              "id": "MAL-2023-462",
+              "summary": "Malicious code in fsevents (macOS)",
+              "aliases": ["GHSA-ignore-me"]
+            }
+          ]
+        },
+        {
+          "package": {"name": "left-pad", "version": "1.0.0", "ecosystem": "npm"},
+          "vulnerabilities": [
+            {"id": "GHSA-0000-0000-0000", "summary": "prototype pollution"}
+          ]
+        },
+        {
+          "package": {"name": "evil-widget", "version": "1.2.3", "ecosystem": "npm"},
+          "vulns": [
+            {"id": "MAL-2024-1000", "summary": "malicious package"}
+          ]
+        }
+      ]
+    }
+  ]
+}

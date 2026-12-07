@@ -1,20 +1,23 @@
-"""Command line for the phase A commands.
-
-Audit, fix, and guard are not part of this build.
-"""
+"""Command line."""
 
 from __future__ import annotations
 
 import argparse
 import getpass
 import os
+import re
 import shutil
 import sys
 from collections.abc import Callable
+from datetime import datetime, timezone
 from pathlib import Path
 from typing import cast
 
 from keysweep import __version__
+from keysweep.audit import audit_exit, format_report, run_audit
+from keysweep.audit.options import AuditOptions
+from keysweep.audit.progress import format_progress, progress_path, read_progress, write_progress
+from keysweep.audit.runner import Runner, default_runner, output_text
 from keysweep.errors import KeysweepError
 from keysweep.export import export_run
 from keysweep.passwords import format_passwords, scan_passwords
@@ -37,6 +40,8 @@ from keysweep.util.jsonio import as_int, write_private_json
 from keysweep.util.paths import state_root
 from keysweep.util.priority import become_idle
 from keysweep.verify import verify_findings
+
+_UNIT_NAME = re.compile(r"keysweep-audit-[0-9]{8}T[0-9]{6}")
 
 
 def _want_idle(disabled: bool) -> bool:
@@ -264,6 +269,245 @@ def cmd_doctor(_args: argparse.Namespace) -> int:
     print("pyzipper " + ("yes" if module_available("pyzipper") else "no"))
     print("7z " + (shutil.which("7z") or "no"))
     print("ionice " + (shutil.which("ionice") or "no"))
+    for name in (
+        "clamscan",
+        "freshclam",
+        "maldet",
+        "loki",
+        "rkhunter",
+        "chkrootkit",
+        "unhide",
+        "osv-scanner",
+        "ufw",
+        "iptables",
+        "docker",
+        "ss",
+        "systemd-run",
+        "notify-send",
+    ):
+        print(f"{name} " + (shutil.which(name) or "no"))
+    print("commands: scan verify report export redact passwords runs doctor sweep audit fix guard")
+    return 0
+
+
+def cmd_audit(args: argparse.Namespace) -> int:
+    """Run the host audit, or show, pause, or resume a detached one."""
+    _state_from(args)
+    action = getattr(args, "audit_action", None)
+    if action == "status":
+        data = read_progress()
+        if data is None:
+            print("no audit progress file")
+            return 0
+        sys.stdout.write(format_progress(data))
+        return 0
+    if action == "pause":
+        return _signal_audit("STOP")
+    if action == "resume":
+        return _signal_audit("CONT")
+    runner = default_runner()
+    if args.detach:
+        return _detach_audit(args, runner)
+    if _want_idle(bool(args.no_idle)):
+        become_idle()
+    path = Path(args.progress_file) if args.progress_file else progress_path()
+    existing = read_progress(path)
+    unit = as_str_progress(existing)
+    options = AuditOptions(
+        home=paths.user_home(),
+        root=bool(args.root),
+        quick=bool(args.quick),
+        progress_path=path,
+        unit=unit,
+    )
+    findings = run_audit(runner, options)
+    sys.stdout.write(format_report(findings, root=options.root, quick=options.quick))
+    return audit_exit(findings)
+
+
+def as_str_progress(data: dict[str, object] | None) -> str:
+    """Return the unit name stored in a progress file."""
+    if data is None:
+        return ""
+    unit = data.get("unit")
+    return unit if isinstance(unit, str) else ""
+
+
+def _detach_audit(args: argparse.Namespace, runner: Runner) -> int:
+    if args.root:
+        raise KeysweepError(
+            "--root needs a terminal for the sudo password; do not combine it with --detach"
+        )
+    if runner.which("systemd-run") is None:
+        raise KeysweepError("systemd-run is not available; run keysweep audit without --detach")
+    stamp = datetime.now(timezone.utc).strftime("%Y%m%dT%H%M%S")
+    unit = f"keysweep-audit-{stamp}"
+    path = progress_path()
+    write_progress(path, unit=unit, phase="starting", done=[], findings=[], finished=False)
+    extra: list[str] = []
+    if args.quick:
+        extra.append("--quick")
+    if args.no_idle:
+        extra.append("--no-idle")
+    command = [
+        "systemd-run",
+        "--user",
+        "--collect",
+        "--unit",
+        unit,
+        "--same-dir",
+        "--property",
+        "Nice=19",
+        "--property",
+        "IOSchedulingClass=idle",
+    ]
+    for key in ("KEYSWEEP_STATE_DIR", "KEYSWEEP_HOME"):
+        value = os.environ.get(key)
+        if value:
+            command.extend(["--setenv", f"{key}={value}"])
+    command.extend(
+        [sys.executable, "-m", "keysweep", "audit", "--progress-file", str(path), *extra]
+    )
+    result = runner.run(command, timeout=30)
+    if result.returncode != 0:
+        raise KeysweepError("systemd-run failed: " + output_text(result)[-300:])
+    print(f"started {unit}")
+    print(f"progress {path}")
+    print("keysweep audit status")
+    print("keysweep audit pause")
+    return 0
+
+
+def _signal_audit(signal: str) -> int:
+    data = read_progress()
+    if data is None:
+        raise KeysweepError("no audit progress file")
+    finished = data.get("finished")
+    if finished is True:
+        raise KeysweepError("the last audit already finished")
+    unit = as_str_progress(data)
+    if _UNIT_NAME.fullmatch(unit) is None:
+        raise KeysweepError("the progress file has no detached unit to signal")
+    result = default_runner().run(
+        ["systemctl", "--user", "kill", f"--signal={signal}", unit],
+        timeout=20,
+    )
+    if result.returncode != 0:
+        raise KeysweepError(output_text(result)[-300:] or f"could not signal {unit}")
+    print(f"sent {signal} to {unit}")
+    return 0
+
+
+def cmd_fix(args: argparse.Namespace) -> int:
+    """Print a fix and apply it only when --yes is present."""
+    from keysweep.fix import apply_docker, apply_ufw, docker_plan, format_plan, ufw_plan
+
+    action = str(args.fix_action)
+    remove = bool(getattr(args, "remove", False))
+    if action == "docker-lan-block":
+        plan = docker_plan(remove=remove)
+    elif action == "ufw-enable":
+        plan = ufw_plan()
+    else:
+        raise KeysweepError(f"unknown fix {action}")
+    sys.stdout.write(format_plan(plan))
+    if not args.yes:
+        raise KeysweepError("refusing to change the system without --yes")
+    runner = default_runner()
+    if action == "docker-lan-block":
+        print(apply_docker(runner, remove=remove))
+    else:
+        print(apply_ufw(runner))
+    return 0
+
+
+def cmd_guard(args: argparse.Namespace) -> int:
+    """Install, remove, or show the prompt guard, git hook, and weekly timer."""
+    from keysweep.guard import (
+        format_status,
+        install_claude,
+        install_git,
+        install_timer,
+        timer_run,
+        uninstall_claude,
+        uninstall_git,
+        uninstall_timer,
+    )
+
+    action = str(args.guard_action)
+    if action == "run-timer":
+        return timer_run()
+    home = paths.user_home()
+    repo = Path(args.repo) if getattr(args, "repo", None) else Path.cwd()
+    if action == "status":
+        sys.stdout.write(format_status(home, repo))
+        return 0
+    selected = [name for name in ("claude_hook", "git", "timer") if getattr(args, name, False)]
+    if not selected:
+        raise KeysweepError("pass --claude-hook, --git, or --timer")
+    runner = default_runner()
+    if action == "install":
+        if args.claude_hook:
+            print(install_claude(home))
+        if args.git:
+            print(install_git(repo))
+        if args.timer:
+            print(install_timer(home, runner))
+        return 0
+    if action == "uninstall":
+        if args.claude_hook:
+            print(uninstall_claude(home))
+        if args.git:
+            print(uninstall_git(repo))
+        if args.timer:
+            print(uninstall_timer(home, runner))
+        return 0
+    raise KeysweepError(f"unknown guard action {action}")
+
+
+def cmd_sweep(args: argparse.Namespace) -> int:
+    """Scan, optionally verify, write a report, and append a quick audit.
+
+    Sweep never redacts. Verification runs only with ``--verify``.
+    """
+    _state_from(args)
+    if _want_idle(bool(args.no_idle)):
+        become_idle()
+    home = paths.user_home()
+    roots = [Path(item) for item in args.paths] if args.paths else [home]
+    result = scan_paths(
+        roots,
+        home=home,
+        agents_only=bool(args.agents_only),
+        on_progress=_progress,
+    )
+    command = ["sweep", *args.paths]
+    if args.agents_only:
+        command.append("--agents-only")
+    if args.verify:
+        command.append("--verify")
+    run = save_scan(result, agents_only=bool(args.agents_only), command=command)
+    findings = result.findings
+    if args.verify:
+        findings = load_findings(run)
+        verify_findings(findings)
+        save_findings(run, findings, verified=True)
+    markdown = render_markdown(findings, title=f"keysweep {run.name}")
+    report_path = run / "report.md"
+    report_path.write_text(markdown, encoding="utf-8")
+    report_path.chmod(0o600)
+    html_path = run / "report.html"
+    html_path.write_text(render_html(findings, title=f"keysweep {run.name}"), encoding="utf-8")
+    html_path.chmod(0o600)
+    sys.stdout.write(format_scan_text(findings, scanned=result.scanned_files, run_name=run.name))
+    audit_options = AuditOptions(home=home, root=bool(args.root), quick=not bool(args.full))
+    audit_findings = run_audit(default_runner(), audit_options)
+    sys.stdout.write(
+        format_report(audit_findings, root=audit_options.root, quick=audit_options.quick)
+    )
+    print("sweep does not redact. Run keysweep redact plan to review edits.")
+    if findings or audit_exit(audit_findings):
+        return 1
     return 0
 
 
@@ -352,6 +596,56 @@ def build_parser() -> argparse.ArgumentParser:
 
     doctor = sub.add_parser("doctor", help="show which optional tools are installed")
     doctor.set_defaults(func=cmd_doctor)
+
+    sweep = sub.add_parser("sweep", help="scan, optional verify, report, and a quick audit")
+    sweep.add_argument("paths", nargs="*", help="roots to scan (default: home)")
+    sweep.add_argument("--agents-only", action="store_true")
+    sweep.add_argument("--verify", action="store_true", help="send keys to their providers")
+    sweep.add_argument("--full", action="store_true", help="include ClamAV, maldet, and Loki")
+    sweep.add_argument("--root", action="store_true")
+    sweep.add_argument("--no-idle", action="store_true")
+    sweep.add_argument("--state-dir", type=Path)
+    sweep.set_defaults(func=cmd_sweep)
+
+    audit = sub.add_parser("audit", help="malware, persistence, and exposure checks")
+    audit.add_argument(
+        "audit_action",
+        nargs="?",
+        choices=("status", "pause", "resume"),
+        help="status, pause, or resume a detached audit",
+    )
+    audit.add_argument("--root", action="store_true", help="sudo prompts in the terminal")
+    audit.add_argument("--quick", action="store_true", help="skip ClamAV, maldet, and Loki")
+    audit.add_argument("--detach", action="store_true", help="systemd-run --user")
+    audit.add_argument("--no-idle", action="store_true")
+    audit.add_argument("--state-dir", type=Path)
+    audit.add_argument("--progress-file", type=Path, help=argparse.SUPPRESS)
+    audit.set_defaults(func=cmd_audit)
+
+    fix = sub.add_parser("fix", help="print and, with --yes, apply a hardening change")
+    fix_sub = fix.add_subparsers(dest="fix_action", required=True)
+    docker = fix_sub.add_parser("docker-lan-block", help="drop Docker ports on physical interfaces")
+    docker.add_argument("--yes", action="store_true")
+    docker.add_argument("--remove", action="store_true")
+    docker.set_defaults(func=cmd_fix)
+    ufw = fix_sub.add_parser("ufw-enable", help="deny incoming, allow outgoing, enable ufw")
+    ufw.add_argument("--yes", action="store_true")
+    ufw.set_defaults(func=cmd_fix)
+
+    guard = sub.add_parser("guard", help="install prompt, git, and timer guards")
+    guard_sub = guard.add_subparsers(dest="guard_action", required=True)
+    for name in ("install", "uninstall"):
+        item = guard_sub.add_parser(name)
+        item.add_argument("--claude-hook", action="store_true")
+        item.add_argument("--git", action="store_true")
+        item.add_argument("--timer", action="store_true")
+        item.add_argument("--repo", type=Path)
+        item.set_defaults(func=cmd_guard)
+    guard_status = guard_sub.add_parser("status")
+    guard_status.add_argument("--repo", type=Path)
+    guard_status.set_defaults(func=cmd_guard)
+    guard_run = guard_sub.add_parser("run-timer", help="scan agent files and notify on new secrets")
+    guard_run.set_defaults(func=cmd_guard)
     return parser
 
 

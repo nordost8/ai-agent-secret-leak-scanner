@@ -1,0 +1,14 @@
+Warning: The file properties have changed:
+         File: /usr/bin/lsof
+         Current hash: aaaa1111bbbb2222
+         Stored hash : cccc3333dddd4444
+         Current inode: 10    Stored inode: 11
+         Current file modification time: 1700000000
+         Stored file modification time : 1600000000
+Warning: The file properties have changed:
+         File: /usr/sbin/rsyslogd
+         Current hash: eeee5555ffff6666
+         Stored hash : 1111aaaa2222bbbb
+[12:00:01] Warning: File properties have changed for file '/bin/dash'
+Warning: Suspicious file types found in /dev:
+         /dev/shm/data

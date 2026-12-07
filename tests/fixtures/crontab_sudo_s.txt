@@ -1,0 +1,6 @@
+# daily maintenance
+0 3 * * * echo 'hunter2' | sudo -S apt-get update
+15 4 * * * sudo -S /usr/local/bin/backup <<< 'hunter2'
+0 * * * * /usr/bin/logger tick
+30 1 * * * sudo /usr/bin/true
+45 2 * * * sudo -S /usr/bin/true

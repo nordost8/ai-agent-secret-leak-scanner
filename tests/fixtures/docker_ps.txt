@@ -1,0 +1,4 @@
+CONTAINER ID   IMAGE    COMMAND   CREATED      STATUS    PORTS                                                        NAMES
+abc123def456   nginx    "nginx"   2 days ago   Up 2 days 0.0.0.0:8080->80/tcp, :::8080->80/tcp                    web
+def456abc123   db       "post"    1 day ago    Up 1 day  127.0.0.1:5432->5432/tcp                                  db
+fff789abc000   app      "app"     3 hours ago  Up        0.0.0.0:3000->3000/tcp, [::]:3000->3000/tcp               app
