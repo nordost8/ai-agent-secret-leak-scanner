@@ -59,6 +59,8 @@ not the whole URL.
 
 Hugging Face tokens may contain digits. The prototype allowed letters only.
 Netlify accepts the prefixes `nfp_`, `nfc_`, `nfo_`, `nfu_`, and `nfb_`.
+The token must not be preceded by a letter, a digit, or a backslash. A JSON
+`\n` escape followed by an `fc_` id would otherwise be read as `nfc_`.
 
 ## KEEP list
 

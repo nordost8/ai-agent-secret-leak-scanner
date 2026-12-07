@@ -495,7 +495,7 @@ def _build() -> tuple[Rule, ...]:
             "netlify",
             "Netlify token",
             "Netlify",
-            r"nf[pcoub]_[A-Za-z0-9]{20,}",
+            r"(?<![A-Za-z0-9\\])nf[pcoub]_[A-Za-z0-9]{20,}",
             "netlify",
             "pat",
             "high",

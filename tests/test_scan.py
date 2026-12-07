@@ -36,6 +36,15 @@ def test_scan_finds_each_rule(rule_id: str, tmp_path: Path) -> None:
             assert value not in finding.masked
 
 
+def test_json_newline_is_not_a_netlify_token(tmp_path: Path) -> None:
+    body = "fc_" + ("abcd9876" * 6)
+    text = "note\\" + "n" + body + '"'
+    glued = "Z" + cases()["netlify"][0]
+    _dump(tmp_path / "chat.json", text + "\n" + glued + "\n")
+    result = scan_paths([tmp_path], home=tmp_path)
+    assert result.findings == []
+
+
 def test_placeholder_is_not_a_finding(tmp_path: Path) -> None:
     text = "sk-" + "proj-" + ("x" * 60)
     assert RULES_BY_ID["openai_project"].regex.search(text.encode("utf-8"))
