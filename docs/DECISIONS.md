@@ -144,10 +144,117 @@ another error is raised. `export` returns 0 when the archive verifies and 2
 without `--include-raw` or on error. `doctor` returns 0 even when an
 optional tool is missing. Missing tools are not an error.
 
-## Commands that are not in this build
+`audit` returns 1 only for an open finding whose severity is not `info`.
+A skip, a false positive, an explained heuristic, and an info inventory
+(extensions, authorized_keys, GPU apps) do not change the exit code.
+`fix` returns 2 when `--yes` is missing and 0 after a verified apply.
+`guard` returns 0 after install, uninstall, or status. The weekly timer
+command returns 1 when it notifies about a new live-looking secret.
+`sweep` returns 1 when the scan has a finding or the audit is actionable.
+It returns 2 on a raised error. It never redacts.
 
-`audit`, `fix`, `guard`, and `sweep` are not registered. `doctor` does not
-mention them.
+## Audit
+
+Sudo is interactive. The runner prefixes
+`sudo --prompt "[keysweep] sudo password: " --` and never `-S` or `--stdin`.
+The password is not read from a pipe and is not stored. `--root` is required
+for the privileged subset. Without it, those checks are skipped and named
+in the summary. `--detach` refuses `--root` because the unit has no terminal.
+
+`--quick` skips ClamAV, maldet, and Loki. `unhide` runs only with `--root`.
+freshclam runs only with `--root`. rkhunter and chkrootkit are attempted as
+the user. If the tool itself says it must be root, the check is skipped and
+named, not recorded as clean. A chkrootkit run that says a test was not run
+is also a skip when the audit is not root.
+
+`--detach` starts
+`systemd-run --user --collect --unit keysweep-audit-<UTC timestamp>`
+with `Nice=19` and `IOSchedulingClass=idle`. The progress file is
+`audit/current.json` under the state directory, mode `0600`.
+`keysweep audit status` prints it. `pause` and `resume` send `STOP` and
+`CONT` to a unit whose name matches that pattern. The signal is not `KILL`.
+
+osv-scanner is invoked with `--offline` only. A failure that mentions offline
+and contains no `MAL-` id is a skip, not a reason to try the network. Only
+`MAL-` ids are reported. `MAL-2023-462` (fsevents) is low and is described
+as macOS-only, not as a Linux compromise. Other vulnerability ids are ignored.
+
+rkhunter "file properties have changed" is checked with `dpkg --verify` or
+`rpm -V`. A package checksum that does not mention the path is a false
+positive. Output that mentions the path is an open mismatch. A path the
+package manager does not own stays open.
+
+chkrootkit triage: BPFDoor on Chrome or Electron `unix_seqpacket_recvmsg`,
+promiscuous mode on NetworkManager or wpa_supplicant, and Xor.DDoS on a
+script under `/tmp` are explained. A different sniffer, a hidden process,
+and a deleted wtmp entry stay open.
+
+Physical interfaces come from sysfs. Loopback and the virtual prefixes in
+`keysweep.netiface` are skipped. `bond` and `team` are kept. Interface names
+are not hardcoded.
+
+Long scanners use a six-hour timeout. rkhunter and chkrootkit use 15 minutes.
+A missing binary is a skipped finding with an install hint, not an exception.
+
+## Fixes
+
+`docker-lan-block` prints the unit, the script, and the iptables commands,
+then requires `--yes`. Rules carry the comment `keysweep-docker-lan-block`.
+The script inserts a rule only when `iptables -C` says it is absent.
+Order is established traffic, `docker0`, bridge interfaces, then a drop for
+each physical interface. `--remove` deletes comment lines, disables the unit,
+and checks that the comment is gone. Apply checks `iptables -S DOCKER-USER`.
+
+`ufw-enable` sets the default incoming policy to deny, the default outgoing
+policy to allow, and runs `ufw --force enable`. It then checks
+`ufw status verbose`. The plan notes that SSH is denied until an allow rule
+is added.
+
+Without `--yes` the plan is printed and the process exits 2. Nothing is
+written.
+
+## Guards
+
+`--claude-hook` merges a `UserPromptSubmit` hook whose command is
+`python3 -m keysweep.hook` into `KEYSWEEP_HOME/.claude/settings.json`
+(normally `~/.claude/settings.json`). Other events, other hooks, and other
+top-level keys stay. A non-object JSON file is refused. The previous file is
+copied to `settings.json.bak-<timestamp>` when the hook is not already there.
+The hook reads up to 1 MiB from stdin, exits 2, and writes a masked reason
+to stderr. `KEYSWEEP_HOOK_ALLOW` is a comma-separated list of sha256 hex
+prefixes of length 8 or more.
+
+`--git` installs `sys.executable -m keysweep.githook` as `.git/hooks/pre-commit`,
+marked `keysweep-guard`. An existing hook is renamed to
+`pre-commit.keysweep-chain` and run afterwards. Install refuses to overwrite
+a chain file that is already there. Uninstall restores the chain. The hook
+scans `git show :path` blobs, skips objects over 15 MB, prints masks, and
+exits 1 when it finds a secret.
+
+`--timer` writes `~/.config/systemd/user/keysweep-scan.service` and
+`keysweep-scan.timer`. The service is `Nice=19` and `IOSchedulingClass=idle`.
+`ExecStart` is `sys.executable -m keysweep guard run-timer`. The timer is
+`OnCalendar=weekly` and `Persistent=true`. The run scans agent locations
+only, compares sha256 sets with `state/guard/seen.json`, and calls
+`notify-send` when a new critical or high finding appears, including on the
+first run. The message does not include a raw value. If `systemctl` is
+missing, the units are still written and are not enabled.
+
+## Sweep
+
+`keysweep sweep` scans, verifies only with `--verify`, writes `report.md`
+and `report.html` (mode `0600`) into the run directory, and runs an audit.
+The audit is `--quick` unless `--full` is set. Sweep never redacts. It prints
+that, and points at `keysweep redact plan`.
+
+## Plugin
+
+The repository root is a Claude Code plugin and a one-entry marketplace
+(`source` `./`). The skill is the workflow in SPEC §5. The plugin hook runs
+`hooks/prompt_guard.py`, which puts `${CLAUDE_PLUGIN_ROOT}/src` on
+`sys.path` and calls `keysweep.hook`. If that import fails, the prompt is
+allowed. The user-level guard installed by `keysweep guard` is a different
+command (`python3 -m keysweep.hook`) and does not depend on the plugin root.
 
 ## Scanner precision and speed (after the first real run)
 

@@ -1,0 +1,18 @@
+name: Feature
+description: A change to scan, verify, redact, audit, fix, or guard behaviour.
+title: "[feature] "
+labels: ["enhancement"]
+body:
+  - type: textarea
+    id: problem
+    attributes:
+      label: Problem
+    validations:
+      required: true
+  - type: textarea
+    id: proposal
+    attributes:
+      label: Proposal
+      description: Say what should stay true (no raw secrets in normal output, no sudo -S, no network unless the user asked).
+    validations:
+      required: true

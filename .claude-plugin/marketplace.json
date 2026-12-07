@@ -1,0 +1,19 @@
+{
+  "name": "keysweep",
+  "description": "Single-plugin marketplace for the keysweep workstation hygiene tool.",
+  "owner": {
+    "name": "Nordost"
+  },
+  "plugins": [
+    {
+      "name": "keysweep",
+      "description": "Find leaked keys on a workstation, check which are still live, redact copies, audit the machine, and install guards.",
+      "version": "0.1.0",
+      "author": {
+        "name": "Nordost"
+      },
+      "source": "./",
+      "category": "security"
+    }
+  ]
+}

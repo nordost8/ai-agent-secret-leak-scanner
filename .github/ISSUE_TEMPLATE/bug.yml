@@ -1,0 +1,31 @@
+name: Bug
+description: A keysweep command did the wrong thing. Do not paste a live key.
+title: "[bug] "
+labels: ["bug"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Describe the bug without a live key, token, password, or private key.
+        Use the masked form the tool printed. Vulnerability reports do not
+        belong in a public issue; see SECURITY.md.
+  - type: textarea
+    id: what
+    attributes:
+      label: What happened
+    validations:
+      required: true
+  - type: textarea
+    id: repro
+    attributes:
+      label: Steps to reproduce
+    validations:
+      required: true
+  - type: input
+    id: version
+    attributes:
+      label: keysweep version
+      description: Output of `keysweep doctor` is enough. Omit home-directory paths if they identify you.
+      placeholder: "0.1.0"
+    validations:
+      required: true

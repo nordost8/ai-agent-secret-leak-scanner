@@ -1,0 +1,8 @@
+{
+  "name": "keysweep",
+  "version": "0.1.0",
+  "description": "Find leaked keys on a workstation, check which are still live, redact copies, audit the machine, and install guards.",
+  "author": {
+    "name": "Nordost"
+  }
+}

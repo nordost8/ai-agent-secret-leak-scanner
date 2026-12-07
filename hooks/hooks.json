@@ -1,0 +1,15 @@
+{
+  "description": "Block a Claude Code prompt that contains a secret. The message names the provider and a mask, never the raw value.",
+  "hooks": {
+    "UserPromptSubmit": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "python3 \"${CLAUDE_PLUGIN_ROOT}/hooks/prompt_guard.py\""
+          }
+        ]
+      }
+    ]
+  }
+}
