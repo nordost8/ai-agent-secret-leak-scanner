@@ -141,3 +141,81 @@ def test_cli_output_and_run_are_masked(isolated: Path, capsys: pytest.CaptureFix
     again = capsys.readouterr()
     assert secret not in again.out
     assert secret not in again.err
+
+
+def _rule_hits(text: str, rule_id: str) -> list[str]:
+    hits = extract_hits(text.encode("utf-8"))
+    return [hit.value.decode("latin-1") for hit in hits if hit.rule.id == rule_id]
+
+
+@pytest.mark.parametrize(
+    "body",
+    [
+        "Ab0" + "hf_" + ("Qw9" * 20),
+        "x/hf_" + ("Qw9" * 12)[:34] + "+y",
+        "hf_" + ("Qw9" * 12)[:34] + "Z",
+        "blob=hf_" + ("Qw9" * 12)[:34] + "==",
+    ],
+)
+def test_huggingface_ignores_base64_runs(body: str) -> None:
+    assert _rule_hits(body, "huggingface") == []
+
+
+def test_huggingface_exact_token_still_matches() -> None:
+    token = "hf_" + ("Qw9" * 12)[:34]
+    assert _rule_hits(f'HF_TOKEN="{token}"\n', "huggingface") == [token]
+
+
+@pytest.mark.parametrize(
+    "url",
+    [
+        "postgres://app:${POSTGRES_PASSWORD:-secret}@db:5432/app",
+        "postgres://${PGUSER}:${PGPASSWORD}@db/app",
+        "postgresql://user:[PASSWORD]@db.example.internal:5432/postgres",
+        "mysql://root:<password>@localhost/app",
+        "redis://default:{{ redis_password }}@cache:6379",
+        "mongodb://admin:$MONGO_PASS@mongo/admin",
+        "amqp://guest:%(password)s@rabbit/",
+    ],
+)
+def test_database_url_templates_are_ignored(url: str) -> None:
+    assert _rule_hits(url + "\n", "database_url") == []
+
+
+def test_database_url_real_password_still_matches() -> None:
+    secret = "Tr0ub4dor" + "Kx9q"
+    assert _rule_hits(f"postgres://app:{secret}@db.internal/app\n", "database_url") == [secret]
+
+
+@pytest.mark.parametrize(
+    "url",
+    [
+        "postgres://postgres:postgres@localhost/app",
+        "postgres://app:secret@localhost/app",
+        "postgres://productfeed:productfeed@db/productfeed",
+        "postgres://app:test-password@db/app",
+        "postgres://lenta_app:ваш_пароль@db/lenta",
+    ],
+)
+def test_database_url_sample_passwords_are_ignored(url: str) -> None:
+    assert _rule_hits(url + "\n", "database_url") == []
+
+
+def test_mask_shows_utf8_not_mojibake(tmp_path: Path) -> None:
+    secret = "журавлина9Kq"
+    _dump(tmp_path / "work" / "a.env", f"DATABASE_URL=postgres://app:{secret}@db.internal/app\n")
+    result = scan_paths([tmp_path / "work"], home=tmp_path)
+    masks = [item.masked for item in result.findings if item.rule_id == "database_url"]
+    assert masks and masks[0].startswith("ж")
+    assert secret not in masks[0]
+
+
+@pytest.mark.parametrize(
+    "url",
+    [
+        "postgres://lenta_app:lenta_change_me@db/lenta",
+        "postgres://app:\\u0432\\u0430\\u0448_\\u043f\\u0430\\u0440\\u043e\\u043b\\u044c@db/x",
+    ],
+)
+def test_database_url_escaped_and_snake_placeholders(url: str) -> None:
+    assert _rule_hits(url + "\n", "database_url") == []

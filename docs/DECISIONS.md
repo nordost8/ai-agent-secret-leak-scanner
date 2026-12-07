@@ -148,3 +148,24 @@ optional tool is missing. Missing tools are not an error.
 
 `audit`, `fix`, `guard`, and `sweep` are not registered. `doctor` does not
 mention them.
+
+## Scanner precision and speed (after the first real run)
+
+- **Hugging Face tokens are exactly `hf_` + 34 characters** with boundaries on both sides. The open
+  `{34,}` form matched base64 runs inside Cursor `store.db` blobs (26 false hits on one machine).
+- **Templates are not secrets.** A `value_group` match whose full text contains `${`, `{{`, `}}`
+  or `%(` is dropped, and so is a value that is a whole `[...]`, `<...>`, `{...}`, `$VAR`, or a
+  shell default tail like `-secret}`.
+- **Documentation-style database passwords are dropped:** a password equal to the user name,
+  a short stop-list (`postgres`, `secret`, `pass`, `root`, …), and anything containing
+  `password`, `change_me`, or `пароль`, also when it appears JSON-escaped (`п…`).
+  Weak but real passwords such as `postgres:postgres` on a public host are therefore not
+  reported; the target of this tool is leaked credentials, not password policy.
+- **Masks are decoded as UTF-8** when the bytes are valid UTF-8, so Cyrillic values do not show as
+  mojibake. Hashing and redaction still work on the raw bytes.
+- **Literal hints replace the combined prefilter.** One alternation of all 56 rules ran at about
+  5 MB/s in Python `re` because of leading look-behinds and case-insensitive groups. Each rule now
+  has literal needles (derived from the pattern prefix or set explicitly). The rule regex runs
+  only in windows around needle hits; if a match touches a window edge the whole buffer is
+  rescanned. On 4,000 real agent files the windowed and full scans returned identical spans;
+  the agents-only scan went from 9 min 29 s to 1 min 42 s.

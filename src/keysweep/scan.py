@@ -20,9 +20,16 @@ from keysweep.locations import (
     skip_file,
 )
 from keysweep.models import FileHit, Finding
-from keysweep.patterns import PREFILTER, RULES, Rule
+from keysweep.patterns import RULES, Rule, hint_windows, may_match
 from keysweep.util import paths as pathutil
-from keysweep.util.mask import is_placeholder, mask_secret, sha256_hex
+from keysweep.util.mask import (
+    display_text,
+    is_placeholder,
+    is_sample_password,
+    is_template,
+    mask_secret,
+    sha256_hex,
+)
 
 Progress = Callable[[int, int, Path], None]
 
@@ -92,7 +99,7 @@ def _value_at(rule: Rule, match: re.Match[bytes], data: bytes) -> tuple[int, int
     group = rule.value_group
     if group:
         raw = match.group(group)
-        if raw is None:
+        if raw is None or is_template(match.group(0)):
             return None
         start = match.start(group)
         end = match.end(group)
@@ -107,16 +114,36 @@ def _value_at(rule: Rule, match: re.Match[bytes], data: bytes) -> tuple[int, int
         return None
     if not rule.pem_block and is_placeholder(raw):
         return None
+    if rule.kind == "password" and group and group > 1:
+        user = match.group(group - 1) or b""
+        if is_sample_password(raw, user):
+            return None
     return start, end, raw
+
+
+def _rule_matches(rule: Rule, data: bytes, lowered: bytes) -> list[re.Match[bytes]]:
+    windows = hint_windows(rule, data, lowered)
+    if windows is None:
+        return list(rule.regex.finditer(data))
+    matches: list[re.Match[bytes]] = []
+    for start, end in windows:
+        for match in rule.regex.finditer(data, start, end):
+            if (match.end() == end and end < len(data)) or (match.start() == start and start > 0):
+                return list(rule.regex.finditer(data))
+            matches.append(match)
+    return matches
 
 
 def extract_hits(data: bytes) -> list[_Hit]:
     """Return non-overlapping secret hits in ``data``."""
-    if not data or PREFILTER.search(data) is None:
+    if not data:
         return []
+    lowered = data.lower()
     found: list[_Hit] = []
     for index, rule in enumerate(RULES):
-        for match in rule.regex.finditer(data):
+        if not may_match(rule, data, lowered):
+            continue
+        for match in _rule_matches(rule, data, lowered):
             extracted = _value_at(rule, match, data)
             if extracted is None:
                 continue
@@ -232,7 +259,7 @@ def scan_paths(
                     rule=hit.rule,
                     rule_index=hit.rule_index,
                     digest=digest,
-                    masked=mask_secret(secret_text, kind=hit.rule.kind),
+                    masked=mask_secret(display_text(hit.value), kind=hit.rule.kind),
                     length=len(hit.value),
                 )
                 buckets[digest] = bucket

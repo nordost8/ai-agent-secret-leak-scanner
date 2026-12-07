@@ -257,7 +257,7 @@ def _build() -> tuple[Rule, ...]:
             "huggingface",
             "Hugging Face token",
             "Hugging Face",
-            r"hf_[A-Za-z0-9]{34,}",
+            r"(?<![A-Za-z0-9_/+\-])hf_[A-Za-z0-9]{34}(?![A-Za-z0-9_/+=\-])",
             "huggingface",
             "pat",
             "high",
@@ -697,10 +697,108 @@ RULES: tuple[Rule, ...] = _build()
 RULES_BY_ID: dict[str, Rule] = {rule.id: rule for rule in RULES}
 
 
-def prefilter() -> Pattern[bytes]:
-    """Return one expression that matches if any rule might match."""
-    parts = [b"(?:" + rule.regex.pattern + b")" for rule in RULES]
-    return re.compile(b"|".join(parts))
+_HINT_OVERRIDES: dict[str, tuple[tuple[bytes, ...], bool]] = {
+    "openai_legacy": ((b"T3BlbkFJ",), False),
+    "mistral": ((b"mistral",), True),
+    "aws_access": ((b"AKIA", b"ASIA"), False),
+    "aws_secret": ((b"aws_secret_access_key",), True),
+    "stripe_live": ((b"_live_",), False),
+    "stripe_test": ((b"_test_",), False),
+    "telegram": ((b":AA",), False),
+    "discord_webhook": ((b"/api/webhooks/",), False),
+    "discord_bot": ((b"discord",), True),
+    "netlify": ((b"nfp_", b"nfc_", b"nfo_", b"nfu_", b"nfb_"), False),
+    "slack": ((b"xox",), False),
+    "twilio_sid": ((b"twilio",), True),
+    "twilio_auth": ((b"twilio",), True),
+    "private_key": ((b"PRIVATE KEY",), False),
+    "jwt": ((b"eyJ",), False),
+    "database_url": ((b"://",), False),
+}
+_LOOKBEHIND = re.compile(r"^\(\?<[!=](?:\\.|\[(?:\\.|[^\]])*\]|[^)])*\)")
+_STOP = set("[](){}*+?|.^$")
+_QUANT = set("{*+?")
 
 
-PREFILTER: Pattern[bytes] = prefilter()
+def _literal_prefix(pattern: str) -> bytes:
+    """Return the literal text every match of ``pattern`` starts with."""
+    rest = _LOOKBEHIND.sub("", pattern, count=1)
+    out: list[str] = []
+    index = 0
+    while index < len(rest):
+        char = rest[index]
+        if char == "\\":
+            nxt = rest[index + 1 : index + 2]
+            if not nxt or nxt.isalnum():
+                break
+            out.append(nxt)
+            index += 2
+        elif char in _STOP:
+            break
+        else:
+            out.append(char)
+            index += 1
+        if index < len(rest) and rest[index] in _QUANT and out:
+            out.pop()
+            break
+    return "".join(out).encode("ascii")
+
+
+@dataclass(frozen=True)
+class Hint:
+    """Literal substrings; a rule can only match data that contains one of them."""
+
+    needles: tuple[bytes, ...]
+    case_insensitive: bool = False
+
+
+def _hint(rule: Rule) -> Hint:
+    override = _HINT_OVERRIDES.get(rule.id)
+    if override is not None:
+        return Hint(override[0], override[1])
+    prefix = _literal_prefix(rule.regex.pattern.decode("ascii"))
+    if len(prefix) < 3:
+        raise RuntimeError(f"rule {rule.id} needs an explicit hint")
+    return Hint((prefix,))
+
+
+HINTS: dict[str, Hint] = {rule.id: _hint(rule) for rule in RULES}
+
+
+def may_match(rule: Rule, data: bytes, lowered: bytes) -> bool:
+    """Cheap literal check before running ``rule.regex`` on ``data``."""
+    hint = HINTS[rule.id]
+    haystack = lowered if hint.case_insensitive else data
+    return any(needle in haystack for needle in hint.needles)
+
+
+_BEFORE = 64
+_AFTER = 4096
+_MAX_WINDOWS = 100_000
+
+
+def hint_windows(rule: Rule, data: bytes, lowered: bytes) -> list[tuple[int, int]] | None:
+    """Return merged byte windows around hint hits, or None to scan all of ``data``.
+
+    Every match of a rule contains one of its needles, so a match lies inside a
+    window unless it is longer than the window. The caller rescans the whole
+    buffer when a match touches a window edge.
+    """
+    hint = HINTS[rule.id]
+    haystack = lowered if hint.case_insensitive else data
+    spans: list[tuple[int, int]] = []
+    for needle in hint.needles:
+        pos = haystack.find(needle)
+        while pos != -1:
+            spans.append((max(0, pos - _BEFORE), min(len(data), pos + len(needle) + _AFTER)))
+            if len(spans) > _MAX_WINDOWS:
+                return None
+            pos = haystack.find(needle, pos + 1)
+    spans.sort()
+    merged: list[tuple[int, int]] = []
+    for start, end in spans:
+        if merged and start <= merged[-1][1]:
+            merged[-1] = (merged[-1][0], max(merged[-1][1], end))
+        else:
+            merged.append((start, end))
+    return merged

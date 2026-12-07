@@ -10,7 +10,33 @@ import hashlib
 import re
 
 _PLACEHOLDER = re.compile(
-    rb"(?i)(x{8,}|0{12,}|your|example|placeholder|redacted|changeme|abcdef0123|1234567890ab|\.\.\.)"
+    rb"(?i)(x{8,}|0{12,}|your|example|placeholder|redacted|change_?me|abcdef0123|1234567890ab|"
+    rb"\.\.\.|password|"
+    + "\u043f\u0430\u0440\u043e\u043b|\u041f\u0430\u0440\u043e\u043b".encode()
+    + rb")"
+)
+_SAMPLE_PASSWORDS = frozenset(
+    {
+        "admin",
+        "dev",
+        "demo",
+        "guest",
+        "local",
+        "mysql",
+        "pass",
+        "passwd",
+        "postgres",
+        "pwd",
+        "qwerty",
+        "root",
+        "s3cr3t",
+        "secret",
+        "test",
+        "user",
+        "1234",
+        "12345",
+        "123456",
+    }
 )
 _STRUCTURAL_PREFIX = re.compile(r"^[A-Za-z0-9]{1,12}(?:-[A-Za-z0-9]{1,12})*[-_]")
 _PEM_LABEL = re.compile(r"BEGIN ([A-Z0-9 ]+?) ?PRIVATE KEY")
@@ -22,13 +48,51 @@ def sha256_hex(value: bytes) -> str:
     return hashlib.sha256(value).hexdigest()
 
 
+_UNICODE_ESCAPE = re.compile(rb"\\+u([0-9a-fA-F]{4})")
+_TEMPLATE = re.compile(rb"\$\{|\{\{|\}\}|%\(")
+_WRAPPED = re.compile(rb"^(?:\[[^\]]*\]|<[^>]*>|\{[^}]*\}|-[^\s]*\}|\$[A-Za-z_][A-Za-z0-9_]*)$")
+
+
+def is_template(text: bytes) -> bool:
+    """Return True when ``text`` contains shell, Jinja, or printf template syntax."""
+    return _TEMPLATE.search(text) is not None
+
+
 def is_placeholder(value: bytes) -> bool:
     """Return True when ``value`` is an obvious sample or a redaction marker."""
     if not value:
         return True
     if value.startswith(b"REDACTED"):
         return True
-    return _PLACEHOLDER.search(value) is not None
+    if _WRAPPED.match(value) or is_template(value):
+        return True
+    if _PLACEHOLDER.search(value) is not None:
+        return True
+    if b"\\u" in value:
+        unescaped = _unescape(value)
+        return unescaped != value and _PLACEHOLDER.search(unescaped) is not None
+    return False
+
+
+def _unescape(value: bytes) -> bytes:
+    """Decode JSON ``\\uXXXX`` escapes (any number of backslashes) for placeholder checks."""
+    return _UNICODE_ESCAPE.sub(lambda m: chr(int(m.group(1), 16)).encode("utf-8"), value)
+
+
+def is_sample_password(password: bytes, user: bytes = b"") -> bool:
+    """Return True for documentation-style passwords such as ``postgres`` or ``user:user``."""
+    lowered = password.lower()
+    if user and lowered == user.lower():
+        return True
+    return lowered.decode("utf-8", "replace") in _SAMPLE_PASSWORDS
+
+
+def display_text(value: bytes) -> str:
+    """Decode ``value`` for masking: UTF-8 when valid, Latin-1 otherwise."""
+    try:
+        return value.decode("utf-8")
+    except UnicodeDecodeError:
+        return value.decode("latin-1")
 
 
 def scrub(text: str, secret: str) -> str:

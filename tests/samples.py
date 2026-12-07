@@ -91,7 +91,7 @@ def cases() -> dict[str, tuple[str, str]]:
         "google_api": (blob("AIza", a(35)), blob("AIza", a(10))),
         "google_oauth_secret": (blob("GOCSPX-", a(28)), blob("GOCSPX-", a(8))),
         "google_refresh": (blob("1//0", a(70)), blob("1//0", a(10))),
-        "huggingface": (blob("hf_", a(36)), blob("hf_", a(8))),
+        "huggingface": (blob("hf_", a(34)), blob("hf_", a(8))),
         "replicate": (blob("r8_", a(37)), blob("r8_", a(10))),
         "github_classic": (blob("ghp_", a(36)), blob("ghp_", a(8))),
         "github_fine": (blob("github_pat_", a(82)), blob("github_pat_", a(10))),
