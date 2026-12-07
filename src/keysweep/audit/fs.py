@@ -21,6 +21,22 @@ def read_text(path: Path, limit: int = 200_000) -> str | None:
     return data.decode("utf-8", "replace")
 
 
+def others_can_reach(path: Path, cache: dict[Path, bool] | None = None) -> bool:
+    """Return True when every directory above ``path`` is searchable by other users."""
+    memo = cache if cache is not None else {}
+    for parent in path.parents:
+        known = memo.get(parent)
+        if known is None:
+            try:
+                known = bool(parent.stat().st_mode & stat.S_IXOTH)
+            except OSError:
+                known = False
+            memo[parent] = known
+        if not known:
+            return False
+    return True
+
+
 def world_readable(path: Path) -> bool:
     """Return True when other users can read a regular file."""
     try:

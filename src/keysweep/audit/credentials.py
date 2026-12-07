@@ -6,7 +6,7 @@ import os
 import re
 from pathlib import Path
 
-from keysweep.audit.fs import read_text, world_readable
+from keysweep.audit.fs import others_can_reach, read_text, world_readable
 from keysweep.audit.model import Finding, open_finding
 from keysweep.audit.options import AuditOptions
 from keysweep.audit.runner import Runner
@@ -16,6 +16,7 @@ from keysweep.locations import skip_dir
 _KEY_NAMES = frozenset({"id_rsa", "id_ed25519", "id_ecdsa", "id_dsa"})
 _KEY_SUFFIXES = frozenset({".pem", ".key", ".p12", ".pfx"})
 _MAX_FILES = 200_000
+_TEMPLATE_SUFFIXES = (".example", ".sample", ".template", ".dist", ".tpl")
 _RC = (".bashrc", ".zshrc", ".profile", ".bash_profile")
 
 
@@ -78,6 +79,8 @@ def _redact_line(line: str) -> str:
 
 def _candidate(path: Path) -> bool:
     name = path.name
+    if name.endswith(_TEMPLATE_SUFFIXES):
+        return False
     if name.startswith(".env") or name in _KEY_NAMES:
         return True
     return path.suffix.lower() in _KEY_SUFFIXES
@@ -89,6 +92,8 @@ def _loose(home: Path) -> list[Finding]:
         return findings
     seen = 0
     stopped = False
+    shielded: list[Path] = []
+    reach: dict[Path, bool] = {}
     for directory, dirnames, filenames in os.walk(home, followlinks=False):
         current = Path(directory)
         dirnames[:] = [name for name in dirnames if not skip_dir(current / name, home)]
@@ -98,18 +103,33 @@ def _loose(home: Path) -> list[Finding]:
                 stopped = True
                 break
             path = current / name
-            if _candidate(path) and world_readable(path):
-                findings.append(
-                    open_finding(
-                        "high",
-                        "credentials",
-                        "world-readable secret file",
-                        str(path),
-                        "chmod go-rwx the file",
-                    )
+            if not (_candidate(path) and world_readable(path)):
+                continue
+            if not others_can_reach(path, reach):
+                shielded.append(path)
+                continue
+            findings.append(
+                open_finding(
+                    "high",
+                    "credentials",
+                    "world-readable secret file",
+                    str(path),
+                    "chmod go-rwx the file",
                 )
+            )
         if stopped:
             break
+    if shielded:
+        sample = ", ".join(str(path) for path in shielded[:5])
+        findings.append(
+            open_finding(
+                "low",
+                "credentials",
+                f"{len(shielded)} secret file(s) are world-readable behind a closed directory",
+                f"a parent directory has no o+x, so other users cannot reach them; e.g. {sample}",
+                "chmod go-rwx them anyway, in case the directory permissions change",
+            )
+        )
     if stopped:
         findings.append(
             open_finding(
