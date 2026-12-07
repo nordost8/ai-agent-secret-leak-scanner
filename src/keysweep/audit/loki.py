@@ -9,7 +9,7 @@ from pathlib import Path
 from keysweep.audit.model import Finding, ok, open_finding, skip
 from keysweep.audit.options import AuditOptions
 from keysweep.audit.runner import Runner, output_text
-from keysweep.audit.triage import loki_lines
+from keysweep.audit.triage import loki_explanation, loki_lines
 from keysweep.util.paths import state_root
 
 INSTALL = (
@@ -53,28 +53,7 @@ def run(runner: Runner, options: AuditOptions) -> list[Finding]:
                 "keysweep audit --detach",
             )
         ]
-    alerts, warnings = loki_lines(text)
-    findings: list[Finding] = []
-    for line in alerts:
-        findings.append(
-            open_finding(
-                "high",
-                "loki",
-                "Loki alert",
-                line,
-                "review the file Loki named before deleting it",
-            )
-        )
-    for line in warnings:
-        findings.append(
-            open_finding(
-                "medium",
-                "loki",
-                "Loki warning",
-                line,
-                "review the file Loki named",
-            )
-        )
+    findings = loki_findings(text)
     if not findings:
         if result.returncode != 0 and not text.strip():
             return [
@@ -115,3 +94,37 @@ def _argv(path: Path) -> list[str] | None:
         python = shutil.which("python3") or "python3"
         return [python, str(path)]
     return [str(path)]
+
+
+def loki_findings(text: str) -> list[Finding]:
+    """Alerts are high, warnings medium; hits on scanner files are explained."""
+    alerts, warnings = loki_lines(text)
+    findings: list[Finding] = []
+    for severity, title, lines in (
+        ("high", "Loki alert", alerts),
+        ("medium", "Loki warning", warnings),
+    ):
+        for line in lines:
+            reason = loki_explanation(line)
+            if reason:
+                findings.append(
+                    Finding(
+                        severity="info",
+                        check="loki",
+                        title=f"{title} explained",
+                        detail=f"{line} — {reason}",
+                        fix="no change required",
+                        status="explained",
+                    )
+                )
+                continue
+            findings.append(
+                open_finding(
+                    severity,
+                    "loki",
+                    title,
+                    line,
+                    "review the file Loki named before deleting it",
+                )
+            )
+    return findings

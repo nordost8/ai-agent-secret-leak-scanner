@@ -192,3 +192,22 @@ def test_scanners_that_refuse_without_root_are_skipped(tmp_path: Path) -> None:
     assert skipped[0].status == "skipped"
     assert "needs root" in skipped[0].title
     assert not any(chk.sudos)
+
+
+def test_loki_log_file_format_and_self_hits() -> None:
+    from pathlib import Path
+
+    from keysweep.audit.loki import loki_findings
+
+    text = (Path(__file__).parent / "fixtures" / "loki.log").read_text(encoding="utf-8")
+    found = loki_findings(text)
+    by_status = {(item.status, item.severity, item.title) for item in found}
+    assert ("open", "high", "Loki alert") in by_status
+    assert ("open", "medium", "Loki warning") in by_status
+    explained = [item for item in found if item.status == "explained"]
+    assert len(explained) == 2
+    assert all("maldet" in item.detail for item in explained)
+    open_items = [item for item in found if item.status == "open"]
+    assert {item.title for item in open_items} == {"Loki alert", "Loki warning"}
+    assert any("invoice.pdf.exe" in item.detail for item in open_items)
+    assert any("pydantic_core" in item.detail for item in open_items)

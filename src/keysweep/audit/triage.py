@@ -520,16 +520,47 @@ def maldet_hits(text: str) -> int | None:
     return int(match.group(1))
 
 
+_LOKI_LEVEL = re.compile(r"LOKI:\s*(Alert|Warning):|\[(ALERT|WARNING)\]", re.IGNORECASE)
+_LOKI_FILE = re.compile(r"FILE:\s*(\S+)")
+_LOKI_SELF = (
+    (
+        re.compile(r"/maldetect-[^/]+/files/(clean|sigs|internals)/|/maldetect/(clean|sigs)/"),
+        "part of a maldet install: its cleaners and signatures resemble what they remove",
+    ),
+    (
+        re.compile(r"/signature-base/|/Loki/(signature-base|config)/"),
+        "part of Loki's own signature set",
+    ),
+    (re.compile(r"/keysweep/audit/"), "keysweep's own audit output"),
+)
+
+
 def loki_lines(text: str) -> tuple[list[str], list[str]]:
-    """Split Loki log lines into alerts and warnings."""
+    """Split Loki log lines into alerts and warnings.
+
+    Loki writes ``[ALERT]`` on the console and ``LOKI: Alert:`` in a log file;
+    both are accepted, case-insensitively.
+    """
     alerts: list[str] = []
     warnings: list[str] = []
     for line in text.splitlines():
-        if "ALERT" in line:
-            alerts.append(line.strip()[:300])
-        elif "WARNING" in line:
-            warnings.append(line.strip()[:300])
+        matched = _LOKI_LEVEL.search(line)
+        if matched is None:
+            continue
+        level = (matched.group(1) or matched.group(2) or "").lower()
+        target = alerts if level == "alert" else warnings
+        target.append(line.strip()[:300])
     return alerts, warnings
+
+
+def loki_explanation(line: str) -> str:
+    """Return why a Loki hit is a known false positive, or an empty string."""
+    found = _LOKI_FILE.search(line)
+    path = found.group(1) if found else ""
+    for pattern, reason in _LOKI_SELF:
+        if pattern.search(path):
+            return reason
+    return ""
 
 
 def ufw_locked_down(text: str) -> bool:
