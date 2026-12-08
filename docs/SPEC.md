@@ -28,11 +28,9 @@ bypassing ufw), and installs **guards** so it does not happen again. CLI + Claud
 
 ## 3. Reference implementation
 
-Working prototype scripts (from the real cleanup) are in `/home/nordost/security-scan/`:
-`secretscan.py`, `validate.py`, `export.py`, `redact.py`, `pwscan.py`, `audit2.sh`, `run.sh`.
-They are the behavioural reference. **Do not copy personal data** from them (paths with the owner's
-username, the archive password, interface names like `wlo1`, router helper names). Never read
-`*.zip`, `*.json` result files or anything else in that folder except those scripts.
+The first version was a set of standalone scripts (scan, validate, export, redact, password
+scan, host audit) written during a real workstation cleanup. They are the behavioural
+reference for this package; their personal paths and settings were not carried over.
 
 ## 4. Architecture (`src/keysweep/`)
 
