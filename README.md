@@ -1,39 +1,62 @@
-# keysweep
+# AI Agent Secret Leak Scanner
 
-keysweep is a workstation hygiene loop for API keys and tokens that coding
-agents leave on disk. It finds them, checks which are still live, writes a
-masked report, exports an encrypted inventory, redacts copies in place, audits
-the machine, and can install a guard so the next prompt does not paste another
-key.
+**Find the API keys your AI coding agents leaked onto your disk, check which
+ones still work, and clean them up before they reach GitHub.**
+A CLI and a Claude Code plugin. The command is `keysweep`.
 
 ## The problem
 
-Coding agents store the session. A command the user approved with "don't ask
-again", a tool result that printed an environment file, and the transcript of
-that session can all outlive the chat. In November 2026 Apiiro reported that
-those files were reaching public GitHub repositories. InfoQ's write-up of that
-research is
-[Claude Code Has Been Leaking Secrets through its "Don't Ask Again" Feature](https://www.infoq.com/news/2026/11/claude-code-leaking-secrets/).
-Apiiro, as reported there, found 1,122 secrets in `.claude/settings.local.json`
-files and another 1,160 across git history, shared settings, and agent chat
-transcripts. The same article reports a GitGuardian follow-up that found
-31,088 secrets in public copies of that settings file, 5,343 of them still
-valid at detection time.
+AI coding agents such as Claude Code, Codex, and Cursor keep a record of
+every session on disk: chat transcripts, tool output, and the commands you
+approved with "don't ask again". When an agent reads your `.env` file, prints
+a token, or runs a command that contains a key, that secret is saved in plain
+text in files nobody looks at, such as `~/.claude/projects/*.jsonl` or
+`.claude/settings.local.json`.
 
-Repo scanners were built for commits. They do not know the home-directory
-layout of Claude Code, Codex, Cursor, and the other agents in
-[docs/AGENT-LOCATIONS.md](docs/AGENT-LOCATIONS.md). Two tools that do start
-from those stores:
+Those files leak. In November 2026 Apiiro found 1,122 secrets in public
+`.claude/settings.local.json` files and 1,160 more in git history, shared
+settings, and agent transcripts. A GitGuardian follow-up found 31,088 secrets
+in public copies of that one settings file; 5,343 of them were still valid
+([InfoQ](https://www.infoq.com/news/2026/11/claude-code-leaking-secrets/)).
 
-- [agentleaks](https://github.com/Thomas-l-1/agentleaks) scans and scrubs agent
-  session logs and configs. Its README says it does not use the network.
-- [agent-transcript-secrets](https://github.com/kamilkaczmareksolutions/agent-transcript-secrets)
-  (`agent-secrets`) scans Claude Code, Codex, and Cursor transcripts and
-  settings, prints a masked report, and can redact. It does not call providers
-  and does not rotate a key.
+Classic secret scanners (gitleaks, trufflehog) were built for git commits and
+CI. They do not know where each agent keeps its history, they do not tell you
+which of 200 matches is a live production key, and they stop at the report.
 
-keysweep covers that transcript problem and the rest of the loop on one
-machine: find, verify, inventory, redact, audit, fix, guard.
+## What this repo does
+
+One command walks the whole loop on your own machine:
+
+| Step | What happens |
+| --- | --- |
+| **Find** | Scans your home directory, including the stores of 12 AI agents and editors (Claude Code, Codex, Cursor, Copilot, Gemini CLI, Windsurf, Cline, aider and others; [catalog](docs/AGENT-LOCATIONS.md)), for 56 key formats from 36 providers. Placeholders, templates, and sample passwords are filtered out. |
+| **Verify** | Asks each provider's read-only API whether a key is live (only when you run `verify`). You see which keys are dangerous right now and which account they belong to. |
+| **Report** | Masked Markdown, HTML, CSV, or Excel report with a "rotate here" link per provider. Raw secrets are never written outside an encrypted archive. |
+| **Clean** | Replaces leaked copies in agent transcripts and editor history with a same-length `REDACTED_…` marker, after an encrypted backup. Live credential stores (SSH, gcloud, gh) are never touched. |
+| **Check repos** | Finds git repos where `.claude/settings.local.json`, `.env`, or key files are committed or not ignored. |
+| **Prevent** | Installs a Claude Code hook that blocks a prompt containing a key, a git pre-commit hook, and a global gitignore block for agent settings and `.env` files. |
+| **Audit** | Optional host check for the rest of the hygiene: open ports, Docker publishing past the firewall, rootkit and malware scanners (ClamAV, Loki, maldet, rkhunter) with known false positives explained. |
+
+```bash
+keysweep sweep            # scan + report + quick audit, never changes a file
+keysweep verify           # which of the found keys are live
+keysweep redact plan      # what would be cleaned
+keysweep guard install --claude-hook --git --gitignore
+```
+
+In Claude Code, install the plugin and ask "sweep my machine for leaked keys";
+the skill runs the same steps and asks before anything that changes a file or
+contacts a provider.
+
+### Related tools
+
+Two projects also start from agent stores:
+[agentleaks](https://github.com/Thomas-l-1/agentleaks) scans and scrubs agent
+logs and configs without using the network, and
+[agent-transcript-secrets](https://github.com/kamilkaczmareksolutions/agent-transcript-secrets)
+scans Claude Code, Codex, and Cursor transcripts and can redact them. This
+project adds live-key verification, repository and host checks, and the
+guards that stop the next leak. See the [comparison](#comparison).
 
 ## Install
 
