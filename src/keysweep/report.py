@@ -135,66 +135,129 @@ def render_markdown(findings: list[Finding], *, title: str = "keysweep report") 
     return "\n".join(lines)
 
 
+_HTML_STYLE = """
+:root{--ink:#17202a;--muted:#5b6672;--line:#dde3e8;--bg:#f4f6f8;--card:#fff;
+--crit:#b3261e;--high:#c2620a;--med:#8a6d00;--low:#4b5a68;--ok:#2f6b3f;}
+*{box-sizing:border-box}
+body{margin:0;padding:32px 40px;
+font:14px/1.45 ui-sans-serif,system-ui,-apple-system,"Segoe UI",sans-serif;
+color:var(--ink);background:var(--bg)}
+h1{font-size:20px;margin:0 0 4px;letter-spacing:-.01em}
+.sub{color:var(--muted);margin:0 0 20px}
+.tiles{display:flex;gap:12px;margin:0 0 22px;flex-wrap:wrap}
+.tile{background:var(--card);border:1px solid var(--line);border-radius:8px;padding:10px 16px;
+min-width:130px}
+.tile b{display:block;font-size:22px;font-variant-numeric:tabular-nums}
+.tile span{color:var(--muted);font-size:12px;text-transform:uppercase;letter-spacing:.04em}
+section{background:var(--card);border:1px solid var(--line);border-radius:8px;margin:0 0 18px;
+overflow:hidden}
+h2{font-size:13px;text-transform:uppercase;letter-spacing:.05em;color:var(--muted);margin:0;
+padding:10px 16px;border-bottom:1px solid var(--line)}
+table{width:100%;border-collapse:collapse}
+th{text-align:left;font-size:12px;color:var(--muted);font-weight:600;padding:8px 16px;
+border-bottom:1px solid var(--line)}
+td{padding:9px 16px;border-bottom:1px solid var(--line);vertical-align:top}
+tr:last-child td{border-bottom:0}
+code{font:12.5px ui-monospace,SFMono-Regular,Menlo,monospace}
+.where{color:var(--muted)}
+.where div{white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:560px}
+.agent{display:inline-block;font-size:11px;padding:1px 7px;border-radius:9px;
+background:#e8edf2;color:var(--ink);
+margin-right:6px}
+.risk{font-weight:600;font-size:12px;text-transform:uppercase;letter-spacing:.04em}
+.risk.critical{color:var(--crit)}.risk.high{color:var(--high)}.risk.medium{color:var(--med)}.risk.low{color:var(--low)}
+.status{font-size:12px;font-weight:600}
+.status.LIVE,.status.LIVE_CRITICAL{color:var(--crit)}.status.DEAD{color:var(--ok)}
+a{color:#1f5fa8;text-decoration:none}a:hover{text-decoration:underline}
+footer{color:var(--muted);font-size:12px;margin-top:8px}
+"""
+
+_RISK_ORDER = {"critical": 0, "high": 1, "medium": 2, "low": 3}
+
+
+def _short_path(path: str) -> str:
+    home = str(Path.home())
+    if home not in {"", "/"} and (path == home or path.startswith(home + "/")):
+        return "~" + path[len(home) :]
+    return path
+
+
 def render_html(findings: list[Finding], *, title: str = "keysweep report") -> str:
-    """Render a self-contained masked HTML report."""
+    """Render a self-contained masked HTML report: one table row per secret."""
+    files = {hit.path for finding in findings for hit in finding.files}
+    agents = {hit.agent for finding in findings for hit in finding.files if hit.agent}
+    live = sum(1 for finding in findings if (finding.status or "").startswith("LIVE"))
+    critical = sum(1 for finding in findings if finding.risk == "critical")
     parts = [
         "<!DOCTYPE html>",
         '<html lang="en">',
         "<head>",
         '<meta charset="utf-8">',
+        '<meta name="viewport" content="width=device-width, initial-scale=1">',
         f"<title>{html.escape(title)}</title>",
-        "<style>",
-        "body{font:16px/1.45 Georgia,serif;margin:2rem;color:#1c1915;background:#f7f4ee;}",
-        "h1{font-family:ui-sans-serif,sans-serif;font-weight:600;letter-spacing:-.02em;}",
-        "section{margin:1.5rem 0;padding:1rem 1.2rem;background:#fff;border:1px solid #e4ded2;}",
-        "h2{font-family:ui-sans-serif,sans-serif;font-size:1.05rem;margin:0 0 .6rem;}",
-        "article{border-top:1px solid #eee;padding:.7rem 0;}",
-        "code{font-family:ui-monospace,monospace;font-size:.9em;}",
-        "a{color:#7a2e1d;}",
-        ".live_critical h2,.live h2{color:#7a1f1f;}",
-        ".dead h2{color:#3d5c45;}",
-        ".noise h2{color:#3d4f73;}",
-        "</style>",
+        f"<style>{_HTML_STYLE}</style>",
         "</head>",
         "<body>",
         f"<h1>{html.escape(title)}</h1>",
-        f"<p>{len(findings)} finding(s). Values are masked.</p>",
+        '<p class="sub">Values are masked: prefix, last four characters, length, and a '
+        "SHA-256 to match against other runs. Raw secrets are only ever written to an "
+        "encrypted export.</p>",
+        '<div class="tiles">',
+        f'<div class="tile"><b>{len(findings)}</b><span>secrets</span></div>',
+        f'<div class="tile"><b>{critical}</b><span>critical</span></div>',
+        f'<div class="tile"><b>{live}</b><span>verified live</span></div>',
+        f'<div class="tile"><b>{len(files)}</b><span>files</span></div>',
+        f'<div class="tile"><b>{len(agents)}</b><span>agents and editors</span></div>',
+        "</div>",
     ]
     if not findings:
         parts.append("<p>No secrets recorded in this run.</p>")
     for key, heading, items in _grouped(findings):
+        ordered = sorted(items, key=lambda f: (_RISK_ORDER.get(f.risk, 9), f.provider, f.name))
         parts.append(f'<section class="{html.escape(key)}">')
         parts.append(f"<h2>{html.escape(heading)} ({len(items)})</h2>")
-        for finding in items:
-            parts.append("<article>")
-            parts.append(
-                "<h3>" + html.escape(finding.provider) + " — " + html.escape(finding.name) + "</h3>"
-            )
-            parts.append("<ul>")
-            parts.append(f"<li>Status: {html.escape(finding.status or 'NOT_CHECKED')}</li>")
-            parts.append(f"<li>Risk: {html.escape(finding.risk)}</li>")
-            parts.append(f"<li>Masked: <code>{html.escape(finding.masked)}</code></li>")
-            parts.append(f"<li>SHA-256: <code>{html.escape(finding.sha256)}</code></li>")
-            if finding.account:
-                parts.append(f"<li>Account: {html.escape(finding.account)}</li>")
-            if finding.scopes:
-                parts.append(f"<li>Scopes: {html.escape(finding.scopes)}</li>")
-            if finding.info:
-                parts.append(f"<li>Info: {html.escape(finding.info)}</li>")
+        parts.append(
+            "<table><thead><tr><th>Provider</th><th>Key</th><th>Risk</th><th>Status</th>"
+            "<th>Where</th><th>Rotate</th></tr></thead><tbody>"
+        )
+        for finding in ordered:
+            status = finding.status or "NOT_CHECKED"
+            detail = [html.escape(finding.name)]
             if finding.vars:
-                parts.append(f"<li>Variables: {html.escape(', '.join(finding.vars))}</li>")
-            parts.append(f"<li>Files: {len(finding.files)}</li>")
-            for hit in finding.files[:8]:
-                tag = hit.agent or "file"
-                parts.append(
-                    "<li>" + html.escape(tag) + ": <code>" + html.escape(hit.path) + "</code></li>"
-                )
+                detail.append("<code>" + html.escape(", ".join(finding.vars)) + "</code>")
+            if finding.account:
+                detail.append(html.escape(finding.account))
+            if finding.scopes:
+                detail.append(html.escape(finding.scopes))
+            if finding.info:
+                detail.append(html.escape(finding.info))
+            where = []
+            for hit in finding.files[:4]:
+                tag = f'<span class="agent">{html.escape(hit.agent)}</span>' if hit.agent else ""
+                where.append(f"<div>{tag}<code>{html.escape(_short_path(hit.path))}</code></div>")
+            if len(finding.files) > 4:
+                where.append(f"<div>+{len(finding.files) - 4} more</div>")
+            rotate = ""
             if finding.rotate_url.startswith(("https://", "http://")):
                 url = html.escape(finding.rotate_url, quote=True)
-                label = html.escape(finding.rotate_url)
-                parts.append(f'<li>Rotate: <a href="{url}">{label}</a></li>')
-            parts.append("</ul></article>")
-        parts.append("</section>")
+                rotate = f'<a href="{url}">rotate</a>'
+            parts.append(
+                "<tr>"
+                f"<td><b>{html.escape(finding.provider)}</b><br>{'<br>'.join(detail)}</td>"
+                f'<td><code title="sha256 {html.escape(finding.sha256)}">'
+                f"{html.escape(finding.masked)}</code></td>"
+                f'<td><span class="risk {html.escape(finding.risk)}">'
+                f"{html.escape(finding.risk)}</span></td>"
+                f'<td><span class="status {html.escape(status)}">{html.escape(status)}</span></td>'
+                f'<td class="where">{"".join(where)}</td>'
+                f"<td>{rotate}</td>"
+                "</tr>"
+            )
+        parts.append("</tbody></table></section>")
+    parts.append(
+        "<footer>Generated by keysweep. Run <code>keysweep verify</code> to check "
+        "which keys are live, <code>keysweep redact plan</code> to clean copies.</footer>"
+    )
     parts.append("</body></html>")
     return "\n".join(parts)
 

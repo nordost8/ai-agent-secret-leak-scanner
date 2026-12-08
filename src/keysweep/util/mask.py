@@ -10,7 +10,7 @@ import hashlib
 import re
 
 _PLACEHOLDER = re.compile(
-    rb"(?i)(x{8,}|0{12,}|your|example|placeholder|redacted|change_?me|abcdef0123|1234567890ab|"
+    rb"(?i)(x{8,}|0{12,}|your|example|placeholder|redacted|change[_-]?me|abcdef0123|1234567890ab|"
     rb"\.\.\.|password|"
     + "\u043f\u0430\u0440\u043e\u043b|\u041f\u0430\u0440\u043e\u043b".encode()
     + rb")"

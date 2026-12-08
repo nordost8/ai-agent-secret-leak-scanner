@@ -219,3 +219,12 @@ def test_mask_shows_utf8_not_mojibake(tmp_path: Path) -> None:
 )
 def test_database_url_escaped_and_snake_placeholders(url: str) -> None:
     assert _rule_hits(url + "\n", "database_url") == []
+
+
+def test_capture_var_after_escaped_newline() -> None:
+    from keysweep.scan import capture_var
+
+    data = b'{"content": "OPENAI_API_KEY=abc\\nSTRIPE_SECRET_KEY=VALUE"}'
+    assert capture_var(data, data.index(b"VALUE")) == "STRIPE_SECRET_KEY"
+    prose = b"use this key for now: VALUE"
+    assert capture_var(prose, prose.index(b"VALUE")) == ""

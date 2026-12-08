@@ -48,6 +48,11 @@ In Claude Code, install the plugin and ask "sweep my machine for leaked keys";
 the skill runs the same steps and asks before anything that changes a file or
 contacts a provider.
 
+![HTML report: masked keys found in Claude Code, Codex, Gemini CLI, Cursor and aider history, with risk and a rotate link per provider](docs/screenshots/report.png)
+
+The report above comes from a throwaway home directory with planted, fake keys
+in the places agents really write them. Paths are shown relative to `~`.
+
 ### Related tools
 
 Two projects also start from agent stores:

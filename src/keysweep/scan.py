@@ -39,7 +39,11 @@ _PEM_END = re.compile(
 _VAR = re.compile(
     rb"""["']?([A-Za-z_][A-Za-z0-9_.\-]{1,64})["']?\s*[:=]\s*["']?(?:[Bb]earer\s+|[Bb]ot\s+)?$"""
 )
-_VAR_SKIP = frozenset({"bearer", "bot", "export", "set", "echo"})
+_VAR_SKIP = frozenset(
+    {"bearer", "bot", "export", "set", "echo", "now", "here", "this", "is", "it", "use", "then"}
+)
+# A JSON string keeps line breaks as the two characters backslash and n.
+_ESCAPED_BREAKS = (b"\\n", b"\\r", b"\\t")
 _PEM_CAP = 131_072
 _PEM_FALLBACK = 8_192
 _VALUE_CAP = 8_192
@@ -78,6 +82,10 @@ class _Bucket:
 def capture_var(data: bytes, value_start: int) -> str:
     """Return the variable or field name on this line, before the value."""
     line = data.rfind(b"\n", 0, value_start) + 1
+    for escaped in _ESCAPED_BREAKS:
+        at = data.rfind(escaped, line, value_start)
+        if at >= 0:
+            line = max(line, at + len(escaped))
     window = data[max(line, value_start - 160) : value_start]
     found = _VAR.search(window)
     if found is None:
